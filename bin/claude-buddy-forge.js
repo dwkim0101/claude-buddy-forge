@@ -1,8 +1,7 @@
 #!/usr/bin/env node
 
-// Claude Code runs under Bun and uses Bun.hash() (wyhash) for buddy
-// generation.  If we run under Node the hash differs, producing wrong
-// buddies.  Re-exec under Bun when available so Bun.hash() is accessible.
+// The April 2026 buddy is seeded with Bun.hash() (wyhash), which only Bun
+// provides. Re-exec under Bun when available so Bun.hash() is accessible.
 if (typeof globalThis.Bun === "undefined") {
   try {
     const { execFileSync: efs, spawnSync } = await import("node:child_process");
@@ -12,12 +11,8 @@ if (typeof globalThis.Bun === "undefined") {
       process.exit(r.status ?? 1);
     }
   } catch {
-    // Bun not found — continue under Node.
-    console.error(
-      "⚠️  Bun runtime not found. Claude Code uses Bun.hash() for buddy generation.\n" +
-      "   Without Bun, the forge may produce wrong buddy results.\n" +
-      "   Install Bun: curl -fsSL https://bun.sh/install | bash\n"
-    );
+    // Bun not found — continue under Node. The winter season does not need
+    // Bun; the April season fails later with an install hint.
   }
 }
 
@@ -27,17 +22,11 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline/promises";
 import { execFileSync } from "node:child_process";
-import BUDDY_DATA from "../lib/buddy-catalog.js";
+import { DEFAULT_SEASON, SEASONS, getSeason } from "../lib/seasons.js";
 
-const ORIGINAL_SALT = "friend-2026-401";
 const DEFAULT_PROGRESS_EVERY = 500_000;
 const DEFAULT_MAX_ATTEMPTS = 50_000_000;
-const ULTRA_TARGET = {
-  rarity: "legendary",
-  shiny: true,
-  species: "dragon",
-  hat: "tinyduck",
-};
+const FORGE_HOME = process.env.CLAUDE_BUDDY_FORGE_HOME ?? path.join(os.homedir(), ".claude-buddy-forge");
 
 function fail(message) {
   console.error(message);
@@ -47,13 +36,14 @@ function fail(message) {
 function usage() {
   console.log(`Claude Buddy Forge
 
-Usage:
+Usage (every command takes --season winter|april, default ${DEFAULT_SEASON}):
   claude-buddy-forge guided
   claude-buddy-forge current
   claude-buddy-forge catalog
-  claude-buddy-forge search --rarity legendary --shiny --species dragon --eye "◉" --hat tinyduck
-  claude-buddy-forge apply --rarity legendary --shiny --species dragon --eye "◉" --hat tinyduck
-  claude-buddy-forge restore
+  claude-buddy-forge search --rarity legendary --shiny --species yeti --eye "◉" --hat earmuffs
+  claude-buddy-forge apply --rarity legendary --shiny --species yeti --eye "◉" --hat earmuffs
+  claude-buddy-forge apply --season april --rarity legendary --species dragon --hat tinyduck
+  claude-buddy-forge restore           (undoes every season's patch)
 
 Path flags:
   --launcher <path>
@@ -64,7 +54,7 @@ Search flags:
   --shiny
   --species <name>
   --eye <symbol>
-  --hat <none|crown|tophat|propeller|halo|wizard|beanie|tinyduck>
+  --hat <name>          (run "catalog" to see the season's hats)
   --max-attempts <n>
   --progress-every <n>`);
 }
@@ -73,6 +63,7 @@ function parseArgs(argv) {
   const args = argv.slice(2);
   const command = args[0] ?? "guided";
   const options = {
+    season: process.env.BUDDY_FORGE_SEASON || DEFAULT_SEASON,
     launcherPath: undefined,
     configPath: undefined,
     rarity: undefined,
@@ -87,6 +78,9 @@ function parseArgs(argv) {
   for (let i = 1; i < args.length; i += 1) {
     const token = args[i];
     switch (token) {
+      case "--season":
+        options.season = args[++i];
+        break;
       case "--launcher":
         options.launcherPath = args[++i];
         break;
@@ -124,6 +118,13 @@ function parseArgs(argv) {
     }
   }
 
+  try {
+    getSeason(options.season);
+  } catch (error) {
+    fail(error.message);
+  }
+  // The Ink UI reads the season from the environment when it loads.
+  process.env.BUDDY_FORGE_SEASON = options.season;
   return { command, options };
 }
 
@@ -135,6 +136,15 @@ function writeJson(filePath, value) {
   fs.writeFileSync(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
 }
 
+/**
+ * The April buddy's name and personality were kept in ~/.claude.json, so a
+ * new April buddy needs that record cleared to hatch again. The winter buddy
+ * keeps nothing that ties it to the old salt: its name comes from the roll.
+ */
+function resetHatch(configPath, season) {
+  if (season.id === "april") clearCompanion(configPath);
+}
+
 function clearCompanion(configPath) {
   const config = readJson(configPath);
   delete config.companion;
@@ -142,21 +152,21 @@ function clearCompanion(configPath) {
   writeJson(configPath, config);
 }
 
+// The account a buddy is rolled for is the one logged in to this config.
+// Claude Code reads $CLAUDE_CONFIG_DIR/.claude.json when that is set, which is
+// how people keep a work (Team/Enterprise) login beside a personal one, so
+// the forge must read the same file or it rolls for the wrong account.
 function getConfigPath(explicitPath) {
   if (explicitPath) return explicitPath;
   const candidates = [
+    process.env.CLAUDE_CONFIG_DIR && path.join(process.env.CLAUDE_CONFIG_DIR, ".claude.json"),
     path.join(os.homedir(), ".claude.json"),
     path.join(os.homedir(), ".claude", ".config.json"),
-  ];
+  ].filter(Boolean);
   const found = candidates.find(candidate => fs.existsSync(candidate));
   if (!found) fail("No Claude config file found. Pass --config.");
   return found;
 }
-
-// Regex to match the minified salt variable assignment.
-// The variable name changes across builds (NV_, LN_, etc.), so we match any
-// short identifier followed by the quoted salt value.
-const SALT_VAR_RE = /([A-Za-z_$][A-Za-z0-9_$]{0,4})="(friend-\d{4}-\d+)"/;
 
 function isBinaryFile(filePath) {
   const buf = Buffer.alloc(512);
@@ -172,6 +182,47 @@ function isBinaryFile(filePath) {
   }
 }
 
+function containsAnyOriginalSalt(buf) {
+  return Object.values(SEASONS).some(season => buf.includes(season.originalSalt));
+}
+
+// Backups and patch state live in FORGE_HOME, keyed by the launcher's real
+// path. Claude Code's `claude` command is a symlink into a versions folder,
+// and each auto-update points it at a new file: a backup kept next to the
+// symlink would belong to an older version.
+function storeKey(launcherPath) {
+  return launcherPath.replace(/[^A-Za-z0-9._-]+/g, "_").replace(/^_+/, "");
+}
+
+function backupPathFor(launcherPath) {
+  return path.join(FORGE_HOME, `${storeKey(launcherPath)}.orig`);
+}
+
+function statePathFor(launcherPath) {
+  return path.join(FORGE_HOME, `${storeKey(launcherPath)}.json`);
+}
+
+// Backups made by forge 1.0.x sat next to the launcher (or next to the symlink).
+function legacyBackupPaths(launcherPath) {
+  return [...new Set([`${launcherPath}.buddy-orig.bak`])];
+}
+
+function readState(launcherPath) {
+  const statePath = statePathFor(launcherPath);
+  if (!fs.existsSync(statePath)) return { salts: {} };
+  return readJson(statePath);
+}
+
+function writeState(launcherPath, state) {
+  fs.mkdirSync(FORGE_HOME, { recursive: true });
+  writeJson(statePathFor(launcherPath), state);
+}
+
+function hasBackup(launcherPath) {
+  return fs.existsSync(backupPathFor(launcherPath)) ||
+    legacyBackupPaths(launcherPath).some(candidate => fs.existsSync(candidate));
+}
+
 function detectLauncherPath(explicitPath) {
   const candidates = [];
   const push = value => {
@@ -184,11 +235,7 @@ function detectLauncherPath(explicitPath) {
   push(path.join(path.dirname(process.execPath), "claude"));
 
   try {
-    const shellClaude = execFileSync("/bin/zsh", ["-lc", "command -v claude"], { encoding: "utf8" }).trim();
-    push(shellClaude);
-    if (shellClaude && fs.existsSync(shellClaude) && fs.lstatSync(shellClaude).isSymbolicLink()) {
-      push(fs.realpathSync(shellClaude));
-    }
+    push(execFileSync("/bin/zsh", ["-lc", "command -v claude"], { encoding: "utf8" }).trim());
   } catch {
     // Ignore and validate below.
   }
@@ -196,15 +243,9 @@ function detectLauncherPath(explicitPath) {
   for (const candidate of candidates) {
     if (!candidate || !fs.existsSync(candidate)) continue;
     try {
-      // Check if this candidate contains the original salt OR was previously
-      // patched (indicated by a backup file next to it).
-      const buf = fs.readFileSync(candidate);
-      if (buf.includes(ORIGINAL_SALT)) {
-        return candidate;
-      }
-      // Previously patched launcher: the salt was replaced but backup exists.
-      if (fs.existsSync(`${candidate}.buddy-orig.bak`)) {
-        return candidate;
+      const realPath = fs.realpathSync(candidate);
+      if (hasBackup(realPath) || containsAnyOriginalSalt(fs.readFileSync(realPath))) {
+        return realPath;
       }
     } catch {
       // Ignore inaccessible files and continue.
@@ -214,177 +255,159 @@ function detectLauncherPath(explicitPath) {
   fail("Could not locate a Claude launcher with a buddy salt marker. Pass --launcher.");
 }
 
-function detectSalt(launcherContent, launcherPath) {
-  // launcherContent can be a string or Buffer — convert to string for regex.
-  const text = typeof launcherContent === "string" ? launcherContent : launcherContent.toString("utf8");
+/** The untouched launcher, read from the backup or, before any patch, from the launcher itself. */
+function readPristine(launcherPath) {
+  const backupPath = backupPathFor(launcherPath);
+  if (fs.existsSync(backupPath)) return fs.readFileSync(backupPath);
 
-  // Try original salt pattern first (unpatched launcher).
-  const match = text.match(SALT_VAR_RE);
-  if (match) return match[2];
-
-  // For previously-patched launchers, the salt is now a hex string.
-  // Find the variable name from the backup (which has the original pattern),
-  // then read the current value from that same variable in the patched file.
-  if (launcherPath) {
-    const backupPath = `${launcherPath}.buddy-orig.bak`;
-    if (fs.existsSync(backupPath)) {
-      const backupText = fs.readFileSync(backupPath, isBinaryFile(backupPath) ? undefined : "utf8");
-      const backupStr = typeof backupText === "string" ? backupText : backupText.toString("utf8");
-      const backupMatch = backupStr.match(SALT_VAR_RE);
-      if (backupMatch) {
-        // Build a regex for the same variable name with any 15-char hex salt.
-        const varName = backupMatch[1].replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-        const patchedRe = new RegExp(`${varName}="([0-9a-f]{${ORIGINAL_SALT.length}})"`);
-        const patchedMatch = text.match(patchedRe);
-        if (patchedMatch) return patchedMatch[1];
-      }
-    }
+  const current = fs.readFileSync(launcherPath);
+  for (const legacy of legacyBackupPaths(launcherPath)) {
+    if (!fs.existsSync(legacy)) continue;
+    const buf = fs.readFileSync(legacy);
+    // A patch never changes the size, so a backup of another size is of another version.
+    if (buf.length === current.length && containsAnyOriginalSalt(buf)) return buf;
   }
-
-  if (text.includes(ORIGINAL_SALT)) return ORIGINAL_SALT;
-  fail("Could not detect current buddy salt in launcher.");
+  return current;
 }
 
-function ensureBackup(launcherPath, launcherBuf) {
-  const stableBackup = `${launcherPath}.buddy-orig.bak`;
-  if (fs.existsSync(stableBackup)) return stableBackup;
-
-  if (launcherBuf.includes(ORIGINAL_SALT)) {
-    fs.copyFileSync(launcherPath, stableBackup);
-    return stableBackup;
-  }
-
-  const dir = path.dirname(launcherPath);
-  const base = path.basename(launcherPath);
-  const candidates = fs
-    .readdirSync(dir)
-    .filter(entry => entry.startsWith(`${base}.bak`))
-    .map(entry => path.join(dir, entry))
-    .filter(candidate => {
-      try {
-        return fs.readFileSync(candidate).includes(ORIGINAL_SALT);
-      } catch {
-        return false;
-      }
-    })
-    .sort();
-
-  if (candidates.length > 0) {
-    fs.copyFileSync(candidates[candidates.length - 1], stableBackup);
-    return stableBackup;
-  }
-
-  fs.copyFileSync(launcherPath, stableBackup);
-  return stableBackup;
+function ensureBackup(launcherPath, pristine) {
+  const backupPath = backupPathFor(launcherPath);
+  if (fs.existsSync(backupPath)) return backupPath;
+  fs.mkdirSync(FORGE_HOME, { recursive: true });
+  fs.writeFileSync(backupPath, pristine);
+  return backupPath;
 }
 
-function patchLauncher(launcherPath, nextSalt) {
-  const binary = isBinaryFile(launcherPath);
+/** The salt this season uses now: the patched one, or the original when unpatched. */
+function detectSalt(launcherPath, season) {
+  const state = readState(launcherPath);
+  if (state.salts[season.id]) return state.salts[season.id];
 
-  // If a backup exists, always restore to the original state first.
-  // This ensures the regex and salt detection work from a known baseline,
-  // and prevents stale hex salts from blocking a re-forge.
-  const stableBackup = `${launcherPath}.buddy-orig.bak`;
-  if (fs.existsSync(stableBackup)) {
-    fs.copyFileSync(stableBackup, launcherPath);
+  const current = fs.readFileSync(launcherPath);
+  if (current.includes(season.originalSalt)) return season.originalSalt;
+
+  // Patched by forge 1.0.x, which kept no state: read the bytes where the
+  // original salt sits in the backup.
+  const pristine = readPristine(launcherPath);
+  const offset = pristine.indexOf(season.originalSalt);
+  if (offset !== -1 && pristine.length === current.length) {
+    return current.subarray(offset, offset + season.originalSalt.length).toString("utf8");
   }
 
-  const launcherBuf = fs.readFileSync(launcherPath);
-  const currentSalt = detectSalt(launcherBuf, launcherPath);
-  const backupPath = ensureBackup(launcherPath, launcherBuf);
+  fail(
+    `This Claude Code build has no ${season.label} buddy salt (${season.originalSalt}).\n` +
+    "Update Claude Code, or pick another season with --season.",
+  );
+}
 
-  if (binary) {
-    // Binary launchers (Mach-O / ELF) embed JS as data.  We must:
-    //  1. Locate the salt pattern as raw bytes (avoid UTF-8 round-trip).
-    //  2. Replace in-place so the file size never changes.
-    //  3. Patch ALL occurrences — the binary may contain duplicate code sections
-    //     and a bare salt string in the Mach-O string table.
-    //  4. Re-sign with an ad-hoc signature so macOS accepts the modified binary.
-    const text = launcherBuf.toString("utf8");
-    const match = text.match(SALT_VAR_RE);
-    if (!match) fail("Failed to locate salt pattern in binary launcher.");
+function replaceAll(buf, from, to) {
+  const oldBytes = Buffer.from(from, "utf8");
+  const newBytes = Buffer.from(to, "utf8");
+  if (oldBytes.length !== newBytes.length) {
+    fail(`Salt length mismatch: ${from} (${oldBytes.length} bytes) vs ${to} (${newBytes.length} bytes).`);
+  }
+  let count = 0;
+  let idx = buf.indexOf(oldBytes);
+  while (idx !== -1) {
+    newBytes.copy(buf, idx);
+    count += 1;
+    idx = buf.indexOf(oldBytes, idx + newBytes.length);
+  }
+  return count;
+}
 
-    // Replace the variable assignment pattern (e.g. NC4="friend-2026-401")
-    const oldAssign = Buffer.from(match[0], "utf8");
-    const newAssign = Buffer.from(`${match[1]}="${nextSalt}"`, "utf8");
+function resign(launcherPath) {
+  if (!isBinaryFile(launcherPath)) return;
+  // macOS kills a modified binary unless it is signed again (ad hoc is enough).
+  try {
+    execFileSync("codesign", ["--remove-signature", launcherPath], { stdio: "ignore" });
+    execFileSync("codesign", ["-s", "-", launcherPath], { stdio: "ignore" });
+  } catch {
+    // codesign is missing on Linux, where an unsigned binary still runs.
+  }
+}
 
-    if (oldAssign.length !== newAssign.length) {
-      fail(
-        `Salt length mismatch: old ${oldAssign.length} vs new ${newAssign.length} bytes.\n` +
-        "Binary patching requires identical byte lengths to preserve the executable format."
-      );
-    }
-
-    let count = 0;
-
-    // Pass 1: replace variable assignments (NC4="...")
-    let idx = launcherBuf.indexOf(oldAssign);
-    while (idx !== -1) {
-      newAssign.copy(launcherBuf, idx);
-      count++;
-      idx = launcherBuf.indexOf(oldAssign, idx + newAssign.length);
-    }
-
-    // Pass 2: replace bare salt strings (e.g. in Mach-O string table)
-    const oldBare = Buffer.from(currentSalt, "utf8");
-    const newBare = Buffer.from(nextSalt, "utf8");
-    if (oldBare.length === newBare.length) {
-      idx = launcherBuf.indexOf(oldBare);
-      while (idx !== -1) {
-        newBare.copy(launcherBuf, idx);
-        count++;
-        idx = launcherBuf.indexOf(oldBare, idx + newBare.length);
-      }
-    }
-
-    if (count === 0) fail("Failed to locate salt bytes in binary launcher.");
-
-    fs.writeFileSync(launcherPath, launcherBuf);
-    fs.chmodSync(launcherPath, 0o755);
-
-    // Re-sign with ad-hoc signature so macOS accepts the modified binary.
-    try {
-      execFileSync("codesign", ["--remove-signature", launcherPath], { stdio: "ignore" });
-      execFileSync("codesign", ["-s", "-", launcherPath], { stdio: "ignore" });
-    } catch {
-      // codesign may not be available on Linux; binary still works unsigned there.
-    }
-  } else {
-    // Text launcher — safe to use string operations.
-    const launcherText = launcherBuf.toString("utf8");
-    const nextText = launcherText.replace(
-      SALT_VAR_RE,
-      (_, varName) => `${varName}="${nextSalt}"`
+/**
+ * Writes the launcher as the pristine copy with every season's chosen salt in
+ * place. Salts are replaced byte for byte, so the file size never changes.
+ */
+function patchLauncher(launcherPath, season, nextSalt) {
+  const pristine = readPristine(launcherPath);
+  if (season.id === "april" && pristine.includes(SEASONS.winter.originalSalt)) {
+    // Checked on 2.1.348: with the April salt patched, the April card was unchanged.
+    console.error(
+      `${c.yellow}⚠ This Claude Code build draws the April buddy from the seed kept in ` +
+      `~/.claude/cc-plugin-buddy/buddies.json, so the April salt patch will not change it.${c.reset}`,
     );
-
-    if (nextText === launcherText) fail("Failed to patch launcher salt.");
-
-    fs.writeFileSync(launcherPath, nextText, "utf8");
   }
+  if (!pristine.includes(season.originalSalt)) {
+    fail(
+      `This Claude Code build has no ${season.label} buddy salt (${season.originalSalt}).\n` +
+      "Update Claude Code, or pick another season with --season.",
+    );
+  }
+
+  // Keep what other seasons were patched to, including patches from forge 1.0.x.
+  const state = readState(launcherPath);
+  for (const other of Object.values(SEASONS)) {
+    if (other.id === season.id || state.salts[other.id] || !pristine.includes(other.originalSalt)) continue;
+    const current = detectSalt(launcherPath, other);
+    if (current !== other.originalSalt) state.salts[other.id] = current;
+  }
+  const currentSalt = detectSalt(launcherPath, season);
+  state.salts[season.id] = nextSalt;
+
+  const backupPath = ensureBackup(launcherPath, pristine);
+  const next = Buffer.from(pristine);
+  for (const [id, salt] of Object.entries(state.salts)) {
+    if (replaceAll(next, SEASONS[id].originalSalt, salt) === 0) {
+      fail(`Failed to locate the ${SEASONS[id].label} salt in the launcher.`);
+    }
+  }
+
+  // Write a new file and rename it over the launcher, so a running Claude
+  // Code keeps its own copy and never sees a half-written file.
+  const tempPath = `${launcherPath}.buddy-forge-tmp`;
+  fs.writeFileSync(tempPath, next, { mode: 0o755 });
+  resign(tempPath);
+  fs.renameSync(tempPath, launcherPath);
+  writeState(launcherPath, state);
 
   return { currentSalt, backupPath };
 }
 
 function restoreLauncher(launcherPath) {
-  const backupPath = `${launcherPath}.buddy-orig.bak`;
-  if (!fs.existsSync(backupPath)) fail(`Backup not found: ${backupPath}`);
-  fs.copyFileSync(backupPath, launcherPath);
-
-  // Re-sign if the restored file is a binary, so macOS accepts it.
-  if (isBinaryFile(launcherPath)) {
-    try {
-      execFileSync("codesign", ["--remove-signature", launcherPath], { stdio: "ignore" });
-      execFileSync("codesign", ["-s", "-", launcherPath], { stdio: "ignore" });
-    } catch {
-      // codesign may not be available on Linux.
-    }
-  }
-
-  return backupPath;
+  if (!hasBackup(launcherPath)) fail(`No backup found for ${launcherPath}.`);
+  const pristine = readPristine(launcherPath);
+  const tempPath = `${launcherPath}.buddy-forge-tmp`;
+  // The pristine copy still carries Anthropic's own signature: no re-signing.
+  fs.writeFileSync(tempPath, pristine, { mode: 0o755 });
+  fs.renameSync(tempPath, launcherPath);
+  fs.rmSync(statePathFor(launcherPath), { force: true });
+  return backupPathFor(launcherPath);
 }
 
-function getBuddyData() {
-  return BUDDY_DATA;
+const SHARED_BINARY_NOTE =
+  "The patch is in the Claude Code binary, which every login on this computer shares, " +
+  "but a buddy is rolled per account: another login (a work account in CLAUDE_CONFIG_DIR, say) " +
+  "gets a different buddy from the same salt. Run the forge with that login's --config to see or pick its buddy.";
+
+function describeAccount(config, configPath) {
+  return { configPath, plan: config.oauthAccount?.organizationType ?? (config.oauthAccount ? "unknown" : "not logged in") };
+}
+
+// Claude Code 2.1.348 has no /buddy command at all on a Claude Team login
+// ("Unknown command: /buddy"). Enterprise is untested, but the docs list
+// Pro, Max and Ultra plans only.
+const PLANS_WITHOUT_BUDDY = new Set(["claude_team", "claude_enterprise"]);
+
+function warnIfNoBuddy(config, configPath) {
+  const plan = config.oauthAccount?.organizationType;
+  if (!PLANS_WITHOUT_BUDDY.has(plan)) return;
+  console.error(
+    `${c.yellow}⚠ The login in ${configPath} is on a ${plan} plan, where Claude Code offers no /buddy.\n` +
+    `  Patching cannot make one appear there. Buddies come with Pro, Max and Ultra plans.${c.reset}`,
+  );
 }
 
 function getUserId(config) {
@@ -400,23 +423,27 @@ function getUserId(config) {
   return id;
 }
 
-function hashString(value) {
-  // Claude Code uses Bun.hash() (wyhash) when running under Bun.
-  // The re-exec block at the top of this file ensures we run under Bun
-  // when available, so this branch is the primary path.
-  if (typeof globalThis.Bun !== "undefined") {
-    return Number(BigInt(Bun.hash(value)) & 0xffffffffn);
-  }
-
-  // Fallback: FNV-1a.  Only reached if Bun is not installed at all.
-  // WARNING: This produces DIFFERENT buddy results than Claude Code.
-  // Install Bun (https://bun.sh) for correct buddy computation.
+function fnv1a(value) {
   let hash = 2166136261;
   for (let i = 0; i < value.length; i += 1) {
     hash ^= value.charCodeAt(i);
     hash = Math.imul(hash, 16777619);
   }
   return hash >>> 0;
+}
+
+function hashString(value, season) {
+  if (season.hash === "fnv1a") return fnv1a(value);
+
+  // wyhash: Claude Code's own Bun.hash(). The re-exec block at the top of
+  // this file runs the forge under Bun whenever Bun is installed.
+  if (typeof globalThis.Bun === "undefined") {
+    fail(
+      `The ${season.label} buddy is computed with Bun.hash(), which needs the Bun runtime.\n` +
+      "Install Bun: curl -fsSL https://bun.sh/install | bash",
+    );
+  }
+  return Number(BigInt(Bun.hash(value)) & 0xffffffffn);
 }
 
 function mulberry32(seed) {
@@ -471,8 +498,9 @@ function rollStats(rng, rarity, data) {
   return stats;
 }
 
-function rollWithSalt(userId, salt, data) {
-  const rng = mulberry32(hashString(userId + salt));
+function rollWithSalt(userId, salt, season) {
+  const data = season.data;
+  const rng = mulberry32(hashString(userId + salt, season));
   const rarity = rollRarity(rng, data);
   return {
     salt,
@@ -496,11 +524,24 @@ function createPreviewBones(target, data) {
   };
 }
 
+// Winter hats sit on the row just above the body's top row, centred on it.
+function placeHatAboveBody(lines, art) {
+  const top = lines.findIndex(line => line.trim());
+  if (top <= 0) return;
+  const row = lines[top];
+  const first = row.search(/\S/);
+  const last = row.trimEnd().length - 1;
+  const start = Math.max(0, Math.round((first + last + 1 - art.length) / 2));
+  lines[top - 1] = `${" ".repeat(start)}${art}`.padEnd(row.length, " ");
+}
+
 function renderSprite(data, bones, frame = 0) {
   const frames = data.bodies[bones.species];
   const body = frames[frame % frames.length].map(line => line.replaceAll("{E}", bones.eye));
   const lines = [...body];
-  if (bones.hat !== "none" && !lines[0].trim()) {
+  if (bones.hat !== "none" && data.hatPlacement === "aboveBody") {
+    placeHatAboveBody(lines, data.hatArt[bones.hat]);
+  } else if (bones.hat !== "none" && !lines[0].trim()) {
     lines[0] = data.hatLines[bones.hat];
   }
   if (!lines[0].trim() && frames.every(spriteFrame => !spriteFrame[0].trim())) {
@@ -601,14 +642,14 @@ const RARITY_ANSI = {
 
 const SPINNERS = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 
-function findTarget(userId, target, data, options) {
-  const saltLength = ORIGINAL_SALT.length;
+function findTarget(userId, target, season, options) {
+  const saltLength = season.originalSalt.length;
   const startedAt = Date.now();
   const isTTY = process.stderr.isTTY;
 
   for (let attempts = 1; attempts <= options.maxAttempts; attempts += 1) {
-    const salt = crypto.randomBytes(8).toString("hex").slice(0, saltLength);
-    const result = rollWithSalt(userId, salt, data);
+    const salt = crypto.randomBytes(Math.ceil(saltLength / 2)).toString("hex").slice(0, saltLength);
+    const result = rollWithSalt(userId, salt, season);
     if (isMatch(result, target)) {
       if (isTTY) process.stderr.write("\x1b[2K\r");
       return { ...result, attempts, elapsedMs: Date.now() - startedAt };
@@ -649,7 +690,7 @@ function assertTarget(target, data) {
     fail(`Invalid rarity: ${target.rarity}`);
   }
   if (target.species && !data.species.includes(target.species)) {
-    fail(`Invalid species: ${target.species}`);
+    fail(`Invalid species: ${target.species} (choose from ${data.species.join(", ")})`);
   }
   if (target.eye && !data.eyes.includes(target.eye)) {
     fail(`Invalid eye: ${target.eye}`);
@@ -703,13 +744,14 @@ async function askChoice(rl, label, options, formatter = value => value) {
 }
 
 async function chooseTargetGuided(rl, data) {
+  const ultra = data.presets.ultra;
   const mode = await askChoice(rl, "Choose mode", ["ultra", "custom"], value =>
-    value === "ultra" ? "Ultra preset: legendary + shiny + dragon + tinyduck" : "Custom profile",
+    value === "ultra" ? `Ultra preset: legendary + shiny + ${ultra.species} + ${ultra.hat}` : "Custom profile",
   );
 
   if (mode === "ultra") {
-    printPreview("Ultra preset preview", data, ULTRA_TARGET);
-    return { ...ULTRA_TARGET, eye: "◉" };
+    printPreview("Ultra preset preview", data, ultra);
+    return { ...ultra };
   }
 
   const target = {};
@@ -792,11 +834,13 @@ async function runGuided(options) {
       return;
     }
 
-    const data = getBuddyData();
+    const season = getSeason(options.season);
+    const data = season.data;
     const launcherPath = detectLauncherPath(options.launcherPath);
     const configPath = getConfigPath(options.configPath);
     const config = readJson(configPath);
     const userId = getUserId(config);
+    warnIfNoBuddy(config, configPath);
 
     assertTarget(target, data);
     const probability = estimateProbability(target, data);
@@ -811,14 +855,14 @@ async function runGuided(options) {
     console.log(`  ${c.gray}Probability:${c.reset} ${c.yellow}${formatProbability(probability)}${c.reset}`);
     console.log("");
 
-    const found = findTarget(userId, target, data, options);
+    const found = findTarget(userId, target, season, options);
     if (!found) {
       console.log(`  ${c.red}✗${c.reset} No matching salt found in ${options.maxAttempts.toLocaleString()} attempts.`);
       process.exit(1);
     }
 
-    const patchInfo = patchLauncher(launcherPath, found.salt);
-    clearCompanion(configPath);
+    patchLauncher(launcherPath, season, found.salt);
+    resetHatch(configPath, season);
 
     // Pretty result output
     const bones = createPreviewBones(found, data);
@@ -859,6 +903,9 @@ async function runGuided(options) {
     console.log(`  ${c.cyan}║${c.reset}                                          ${c.cyan}║${c.reset}`);
     console.log(`  ${c.cyan}╚══════════════════════════════════════════╝${c.reset}`);
     console.log("");
+    console.log(`  ${c.gray}Rolled for the login in ${configPath} (${describeAccount(config, configPath).plan}).${c.reset}`);
+    console.log(`  ${c.gray}Other logins on this computer share the patched binary but get a different buddy.${c.reset}`);
+    console.log("");
     console.log(`  ${c.yellow}${c.bold}⚡ Restart Claude Code completely to see your new buddy!${c.reset}`);
     console.log(`  ${c.gray}Run ${c.white}claude-buddy-forge restore${c.gray} to undo at any time.${c.reset}`);
     console.log("");
@@ -872,11 +919,12 @@ async function runGuided(options) {
     const launcherPath = await askLine(rl, "Claude launcher path", detectLauncherPath(options.launcherPath));
     const configPath = await askLine(rl, "Claude config path", getConfigPath(options.configPath));
 
-    const data = getBuddyData();
+    const season = getSeason(options.season);
+    const data = season.data;
     const config = readJson(configPath);
     const userId = getUserId(config);
 
-    console.log("\nLoaded bundled buddy catalog from this project");
+    console.log(`\nLoaded the ${season.label} buddy catalog`);
     console.log(`Using launcher ${launcherPath}`);
     console.log(`Using config ${configPath}`);
     console.log(`User key prefix: ${userId.slice(0, 8)}...\n`);
@@ -893,22 +941,25 @@ async function runGuided(options) {
       return;
     }
 
-    const found = findTarget(userId, target, data, options);
+    const found = findTarget(userId, target, season, options);
     if (!found) {
       fail(`No matching salt found in ${options.maxAttempts.toLocaleString()} attempts.`);
     }
 
-    const patchInfo = patchLauncher(launcherPath, found.salt);
-    clearCompanion(configPath);
+    const patchInfo = patchLauncher(launcherPath, season, found.salt);
+    resetHatch(configPath, season);
     console.log(
       JSON.stringify(
         {
+          season: season.id,
+          account: describeAccount(config, configPath),
           launcherPath,
           configPath,
           backupPath: patchInfo.backupPath,
           target,
           result: summarizeResult(found, probability),
           nextAction: "Restart Claude Code completely.",
+          note: SHARED_BINARY_NOTE,
         },
         null,
         2,
@@ -920,17 +971,18 @@ async function runGuided(options) {
 }
 
 function runCurrent(options) {
-  const data = getBuddyData();
+  const season = getSeason(options.season);
+  const data = season.data;
   const launcherPath = detectLauncherPath(options.launcherPath);
   const configPath = getConfigPath(options.configPath);
   const config = readJson(configPath);
-  const launcherBuf = fs.readFileSync(launcherPath);
-  const salt = detectSalt(launcherBuf, launcherPath);
-  const result = rollWithSalt(getUserId(config), salt, data);
+  warnIfNoBuddy(config, configPath);
+  const salt = detectSalt(launcherPath, season);
+  const result = rollWithSalt(getUserId(config), salt, season);
   const isTTY = process.stdout.isTTY;
 
   if (!isTTY) {
-    console.log(JSON.stringify({ launcherPath, configPath, userId: getUserId(config), salt, result }, null, 2));
+    console.log(JSON.stringify({ season: season.id, account: describeAccount(config, configPath), launcherPath, salt, result }, null, 2));
     return;
   }
 
@@ -940,7 +992,8 @@ function runCurrent(options) {
 
   console.log("");
   console.log(`  ${c.cyan}╔══════════════════════════════════════════╗${c.reset}`);
-  console.log(`  ${c.cyan}║${c.reset}  ${c.bold}🐾 Your Current Buddy${c.reset}                     ${c.cyan}║${c.reset}`);
+  const heading = `🐾 Your Current Buddy · ${season.label}`;
+  console.log(`  ${c.cyan}║${c.reset}  ${c.bold}${heading}${c.reset}${" ".repeat(Math.max(0, 39 - heading.length))}${c.cyan}║${c.reset}`);
   console.log(`  ${c.cyan}╠══════════════════════════════════════════╣${c.reset}`);
   console.log(`  ${c.cyan}║${c.reset}                                          ${c.cyan}║${c.reset}`);
   for (const line of sprite) {
@@ -980,16 +1033,18 @@ async function runCatalog(options) {
   }
 
   // Fallback: text output for non-TTY
-  const data = getBuddyData();
+  const data = getSeason(options.season).data;
   printSpeciesCatalog(data, "legendary");
 }
 
 function runSearchOrApply(command, options) {
   const launcherPath = detectLauncherPath(options.launcherPath);
   const configPath = getConfigPath(options.configPath);
-  const data = getBuddyData();
+  const season = getSeason(options.season);
+  const data = season.data;
   const config = readJson(configPath);
   const userId = getUserId(config);
+  warnIfNoBuddy(config, configPath);
   const target = {
     rarity: options.rarity,
     shiny: options.shiny,
@@ -1000,27 +1055,30 @@ function runSearchOrApply(command, options) {
 
   assertTarget(target, data);
   const probability = estimateProbability(target, data);
-  const found = findTarget(userId, target, data, options);
+  const found = findTarget(userId, target, season, options);
   if (!found) {
     fail(`No matching salt found in ${options.maxAttempts.toLocaleString()} attempts.`);
   }
 
   if (command === "search") {
-    console.log(JSON.stringify({ target, result: summarizeResult(found, probability) }, null, 2));
+    console.log(JSON.stringify({ season: season.id, target, result: summarizeResult(found, probability) }, null, 2));
     return;
   }
 
-  const patchInfo = patchLauncher(launcherPath, found.salt);
-  clearCompanion(configPath);
+  const patchInfo = patchLauncher(launcherPath, season, found.salt);
+  resetHatch(configPath, season);
   console.log(
     JSON.stringify(
       {
+        season: season.id,
+        account: describeAccount(config, configPath),
         launcherPath,
         configPath,
         backupPath: patchInfo.backupPath,
         target,
         result: summarizeResult(found, probability),
         nextAction: "Restart Claude Code completely.",
+        note: SHARED_BINARY_NOTE,
       },
       null,
       2,
@@ -1031,8 +1089,9 @@ function runSearchOrApply(command, options) {
 function runRestore(options) {
   const launcherPath = detectLauncherPath(options.launcherPath);
   const configPath = getConfigPath(options.configPath);
+  const wasAprilPatched = Boolean(readState(launcherPath).salts.april) || !fs.readFileSync(launcherPath).includes(SEASONS.april.originalSalt);
   const backupPath = restoreLauncher(launcherPath);
-  clearCompanion(configPath);
+  if (wasAprilPatched) resetHatch(configPath, SEASONS.april);
   const isTTY = process.stdout.isTTY;
 
   if (!isTTY) {
