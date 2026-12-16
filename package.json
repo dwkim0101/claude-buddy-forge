@@ -4,7 +4,7 @@
   "description": "Interactive Claude Code buddy reroll CLI with bundled ASCII previews",
   "type": "module",
   "bin": {
-    "claude-buddy-forge": "./bin/claude-buddy-forge.js"
+    "claude-buddy-forge": "bin/claude-buddy-forge.js"
   },
   "scripts": {
     "start": "node ./bin/claude-buddy-forge.js guided",
@@ -27,7 +27,7 @@
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "https://github.com/dwkim0101/claude-buddy-forge.git"
+    "url": "git+https://github.com/dwkim0101/claude-buddy-forge.git"
   },
   "files": [
     "bin/",
