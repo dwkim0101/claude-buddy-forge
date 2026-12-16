@@ -35,11 +35,12 @@ Both seasons roll attributes in the same order using mulberry32: rarity (60/25/1
 - **April patches have no effect on Claude Code 2.1.341+.** These builds draw the April buddy from the seed saved in `~/.claude/cc-plugin-buddy/buddies.json`; even with the April salt patched, 2.1.348 still showed the old April buddy.
 
 ```
-    /^\  /^\       (\__/)        /\_/\
-   <  ◉  ◉  >    ( ✦  ✦ )     ( ✦   ✦)
-   (   ~~   )    =(  ..  )=    (  ω  )
-    `-vvvv-´      (")__(")     (")_(")
-   ★★★★★ LEGENDARY   ★★★★ EPIC    ★★★ RARE
+  |\/**\/|       q[###]p          =[]-[]=         @/"""\@
+  ,^^^^^^,        .---.         \uuu\_/uuu/        .---.
+W { ✦  ✦ } W     ( ◉v◉ )          _/◉ ◉)--.     Y ( °>° ) Y
+ \{ `vv´ }/     /( .-. )\        (..__/    )     \.`---´./
+ (___)(___)      ^(-v-)^           V `U--U´      (___:___)
+★★★★★ yeti      ★★★★ penguin    ★★★ moose       ★★ snowman
 ```
 
 ## Quick Install
@@ -61,83 +62,122 @@ curl -fsSL https://raw.githubusercontent.com/dwkim0101/claude-buddy-forge/main/i
 ```
 ╔══════════════════════════════════════════════════╗
 ║                                                  ║
-║   ✦  C L A U D E   B U D D Y   F O R G E  ✦    ║
+║   ✦  C L A U D E   B U D D Y   F O R G E  ✦      ║
 ║                                                  ║
-║       Interactive Companion Reroller              ║
+║       Interactive Companion Reroller             ║
 ║                                                  ║
 ╚══════════════════════════════════════════════════╝
 
-   ✦ Press Enter to start ✦
+              ✧ Press Enter to start ✧
 
-   18 species • 6 eyes • 8 hats • 5 rarities
+Winter 2026 • 26 species • 6 eyes • 8 hats • 5 rarities
 ```
 
 ### Mode Selection
 ```
-⚡ Choose Your Mode ⚡
+                   ⚡ Choose Your Mode ⚡
 
-╔════════════════════════════╗  ╭────────────────────────────╮
-║   ⭐ ULTRA PRESET ⭐       ║  │   🎨 CUSTOM BUILD 🎨       │
-║                            ║  │                            │
-║      /^\  /^\              ║  │      /\_/\                 │
-║     <  ◉  ◉  >            ║  │     ( ✦   ✦)               │
-║     (   ~~   )             ║  │     (  ω  )                │
-║      `-vvvv-´              ║  │     (")_(")                │
-║                            ║  │                            │
-║   Legendary + Shiny        ║  │   Choose everything        │
-║   Dragon + Tinyduck        ║  │   Your way                 │
-╚════════════════════════════╝  ╰────────────────────────────╯
+╔══════════════════════════╗    ┌──────────────────────────┐
+║                          ║    │                          │
+║    ⭐ ULTRA PRESET ⭐    ║    │    🎨 CUSTOM BUILD 🎨    │
+║                          ║    │                          │
+║        |\/**\/|          ║    │         q[###]p          │
+║        ,^^^^^^,          ║    │          .---.           │
+║      W { ✦  ✦ } W        ║    │         ( ◉v◉ )          │
+║       \{ `vv´ }/         ║    │        /( .-. )\         │
+║       (___)(___)         ║    │         ^(-v-)^          │
+║                          ║    │                          │
+║    Legendary + Shiny     ║    │    Choose everything     │
+║     Yeti + Icecrown      ║    │         Your way         │
+║                          ║    │                          │
+╚══════════════════════════╝    └──────────────────────────┘
 
-← → Navigate  │  Enter Select  │  Esc Back
+         ← → Navigate  │  Enter Select  │  Esc Back
 ```
 
-### Species Grid (Animated!)
+### Species Grid (animated)
 ```
-✦ Choose Your Species ✦
-Rarity: legendary  │  18 species available
+                        ✦ Choose Your Species ✦
+               Rarity: legendary  │  26 species available
 
-╔══════════════════╗ ╭──────────────────╮ ╭──────────────────╮
-║      __          ║ │      (·>         │ │    .----.        │
-║    <(◉ )___      ║ │      ||          │ │   ( ·  · )       │
-║     (  ._>       ║ │    _(__)_        │ │   (      )       │
-║      `--´        ║ │     ^^^^         │ │    `----´        │
-║    ▸DUCK         ║ │  goose           │ │  blob            │
-╚══════════════════╝ ╰──────────────────╯ ╰──────────────────╯
-╭──────────────────╮ ╭──────────────────╮ ╭──────────────────╮
-│    /\_/\         │ │    /^\  /^\      │ │    .----.        │
-│   ( ·   ·)       │ │   <  ·  ·  >    │ │   ( ·  · )       │
-│   (  ω  )        │ │   (   ~~   )    │ │   (______)       │
-│   (")_(")        │ │    `-vvvv-´     │ │   /\/\/\/\       │
-│  cat             │ │  dragon         │ │  octopus         │
-╰──────────────────╯ ╰──────────────────╯ ╰──────────────────╯
-                        ...and 12 more
+╔════════════════╗╭────────────────╮╭────────────────╮╭────────────────╮
+║    (\   /)     ║│ \uuu\_/uuu/    ││     .---.      ││   /\_/\__      │
+║     \\_//      ║│   _/· ·)--.    ││    ( ·v· )     ││  < · · > `.    │
+║   =(· ω ·)=    ║│  (..__/    )   ││   /( .-. )\    ││  ,-\o/--. )    │
+║    (")_(")o    ║│    V `U--U´    ││    ^(-v-)^     ││  `~~~~~~~´     │
+║  ▸ARCTIC HARE  ║│      moose     ││     penguin    ││   arctic fox   │
+╚════════════════╝╰────────────────╯╰────────────────╯╰────────────────╯
+╭────────────────╮╭────────────────╮╭────────────────╮╭────────────────╮
+│   .-----.      ││    n_n         ││    .---.       ││    |     |     │
+│  ((·)v(·))     ││   (·ω·)  ##    ││   / · · \ \/   ││   /^\___/^\    │
+│  (\ ' ' /)     ││    )"(   ))    ││  ( = ω = `-/   ││  <( · ω · )>   │
+│   `-m-m-´      ││   (,_,)_//     ││  <_/`--´\_>    ││   ("")_("")o   │
+│    snowy owl   ││      stoat     ││    seal pup    ││      lynx      │
+╰────────────────╯╰────────────────╯╰────────────────╯╰────────────────╯
+╭────────────────╮╭────────────────╮╭────────────────╮╭────────────────╮
+│    .---.       ││ (")-----(")    ││    .-^-.__     ││   /\____/\     │
+│  <( ·   \_//   ││  / · _ · \     ││   ( · · ) `.   ││  ( · \/ · )    │
+│   (###\___/    ││  \  (ω)  /     ││  \_| |_/www)   ││   \  .Y.  /    │
+│    `-||-´      ││  (,,)-(,,)     ││   (_/  U  U    ││    `--U--´     │
+│      robin     ││   polar bear   ││     mammoth    ││      husky     │
+╰────────────────╯╰────────────────╯╰────────────────╯╰────────────────╯
+╭────────────────╮╭────────────────╮╭────────────────╮╭────────────────╮
+│ (__.----.__)   ││   /)_(\ .--.   ││   ,^^^^^^,     ││   <(· )        │
+│   /////· \     ││  ( ·.· )(_ )   ││ W { ·  · } W   ││     ) )___,    │
+│  //|(oo)|\\    ││   `(")´  ) )   ││  \{ `vv´ }/    ││    (  `--#>    │
+│  "||||||||"    ││   (_)(_)__/    ││  (___)(___)    ││     `-L-L´     │
+│       yak      ││    squirrel    ││      yeti      ││   snow goose   │
+╰────────────────╯╰────────────────╯╰────────────────╯╰────────────────╯
+╭────────────────╮╭────────────────╮╭────────────────╮╭────────────────╮
+│    .---.       ││    )_(         ││  ,_______      ││    __o__       │
+│  o( · · )o     ││  <(· ·)>--.    ││ /|       |-.   ││ .-/     \_//   │
+│  =( `ω´ )=     ││    \ω/    )    ││ #| · ω · |_)   ││ (_(· ω ·)_/    │
+│   (")_(")__>   ││     V `U-U     ││   \_____/      ││   \_____/      │
+│      otter     ││  mountain goat ││      cuppa     ││     kettle     │
+╰────────────────╯╰────────────────╯╰────────────────╯╰────────────────╯
+╭────────────────╮╭────────────────╮╭────────────────╮╭────────────────╮
+│    .-----.     ││    .---.       ││  .nnnnn.       ││     .---.      │
+│   / '  * .\    ││  .´· ω ·`.     ││  ||·ω·|| E     ││  Y ( ·>· ) Y   │
+│   \ · ω · /    ││ /_|__|__.--.   ││  |||||||  )    ││   \.`---´./    │
+│    /=====\     ││ |__|__|_(  )   ││  `o---o´~´     ││   (___:___)    │
+│   snow globe   ││      igloo     ││    radiator    ││     snowman    │
+╰────────────────╯╰────────────────╯╰────────────────╯╰────────────────╯
+                  ╭────────────────╮╭────────────────╮
+                  │ * .-"""-.      ││                │
+                  │  / ·   · \ *   ││                │
+                  │  \   ω .:/     ││     .--.       │
+                  │ .:`-...-´:.    ││    (·__·)      │
+                  │    snowball    ││     pebble     │
+                  ╰────────────────╯╰────────────────╯
 
-↑ ↓ ← → Navigate  │  Enter Select  │  Esc Back
+             ← → ↑ ↓ Navigate  │  Enter Select  │  Esc Back
 ```
 
 ### Final Preview
 ```
-⚡ Final Preview ⚡
+                    ⚡ Final Preview ⚡
 
-╔═══════════════════════════════════════════════════╗
-║                                                   ║
-║      ,>            Rarity: LEGENDARY ★★★★★        ║
-║     /^\  /^\       Species: dragon                 ║
-║    <  ◉  ◉  >     Eyes: ◉                         ║
-║    (   ~~   )      Hat: tinyduck                   ║
-║     `-vvvv-´       Shiny: ✨ YES                   ║
-║                                                   ║
-║   ✨ DRAGON ✨      ─── Stats Preview ───           ║
-║                    DEBUGGING  ████████████░░░░ 65  ║
-║                    PATIENCE   ██████████░░░░░░ 50  ║
-║                    CHAOS      ██████████████░░ 72  ║
-║                    WISDOM     ██████████░░░░░░ 50  ║
-║                    SNARK      ████████░░░░░░░░ 42  ║
-║                                                   ║
-║                    Probability: ~1 in 864,000      ║
-╚═══════════════════════════════════════════════════╝
+╔══════════════════════════════════════════════════════════╗
+║                                                          ║
+║     |\/**\/|      Rarity: LEGENDARY ★★★★★                ║
+║     ,^^^^^^,      Species: yeti                          ║
+║     {✦  ✦  } W    Eyes: ✦                                ║
+║   W-{`vv´  }/     Hat: icecrown                          ║
+║    (___)(___)     Shiny: ✨ YES                          ║
+║                                                          ║
+║    ✨ YETI ✨     ─── Stats Preview ───                  ║
+║                   DEBUGGING  ██████████ ░░░░░░░░░░  50   ║
+║                   PATIENCE   ██████████ ░░░░░░░░░░  50   ║
+║                   CHAOS      ██████████ ░░░░░░░░░░  50   ║
+║                   WISDOM     ██████████ ░░░░░░░░░░  50   ║
+║                   SNARK      ██████████ ░░░░░░░░░░  50   ║
+║                                                          ║
+║                   Probability: ~1 in 12,480,000          ║
+║                                                          ║
+╚══════════════════════════════════════════════════════════╝
 
-⏎ Press Enter to search & patch
+              ⏎ Press Enter to search & patch
+                       Esc to go back
 ```
 
 ## Authentication & Login
@@ -221,11 +261,16 @@ claude-buddy-forge restore
 
 ## Species Catalog
 
+Winter 2026 species, in roll order. For the April list, run `claude-buddy-forge catalog --season april`.
+
 ```
- 1. duck        5. dragon      9. turtle      13. capybara    17. mushroom
- 2. goose       6. octopus    10. snail       14. cactus      18. chonk
- 3. blob        7. owl        11. ghost       15. robot
- 4. cat         8. penguin    12. axolotl     16. rabbit
+ 1. arctic hare     8. lynx           15. yeti           22. igloo
+ 2. moose           9. robin          16. snow goose     23. radiator
+ 3. penguin        10. polar bear     17. otter          24. snowman
+ 4. arctic fox     11. mammoth        18. mountain goat  25. snowball
+ 5. snowy owl      12. husky          19. cuppa          26. pebble
+ 6. stoat          13. yak            20. kettle
+ 7. seal pup       14. squirrel       21. snow globe
 ```
 
 ## How It Works
